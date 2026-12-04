@@ -39,3 +39,9 @@ data class ContactRequestDto(
 data class UpdateStatusDto(
     val status: String
 )
+
+@Serializable
+data class DeviceRegisterDto(
+    val fcmToken: String,
+    val platform: String = "ANDROID"
+)

@@ -3,12 +3,14 @@ package com.example.reportezona.data.remote
 import com.example.reportezona.data.remote.dto.AuthRequestDto
 import com.example.reportezona.data.remote.dto.AuthResponseDto
 import com.example.reportezona.data.remote.dto.ContactRequestDto
+import com.example.reportezona.data.remote.dto.DeviceRegisterDto
 import com.example.reportezona.data.remote.dto.IncidentDto
 import com.example.reportezona.data.remote.dto.UpdateStatusDto
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.Path
@@ -37,4 +39,10 @@ interface ApiService {
 
     @POST("contact")
     suspend fun sendContact(@Body request: ContactRequestDto): Response<Unit>
+
+    @POST("devices")
+    suspend fun registerDevice(
+        @Header("Authorization") authHeader: String? = null,
+        @Body body: DeviceRegisterDto
+    ): Response<Unit>
 }

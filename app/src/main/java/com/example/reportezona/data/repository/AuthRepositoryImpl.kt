@@ -1,5 +1,6 @@
 package com.example.reportezona.data.repository
 
+import com.example.reportezona.data.manager.FcmTokenManager
 import com.example.reportezona.data.remote.ApiService
 import com.example.reportezona.data.remote.dto.AuthRequestDto
 import com.example.reportezona.data.remote.dto.ContactRequestDto
@@ -12,23 +13,29 @@ import javax.inject.Singleton
 
 @Singleton
 class AuthRepositoryImpl @Inject constructor(
-    private val apiService: ApiService
+    private val apiService: ApiService,
+    private val fcmTokenManager: FcmTokenManager
 ) : AuthRepository {
 
     override suspend fun login(email: String, password: String): Result<UserSession> {
         return try {
             val response = apiService.login(AuthRequestDto(email = email, password = password))
-            if (response.isSuccessful && response.body() != null) {
-                Result.success(response.body()!!.toDomain())
+            val session = if (response.isSuccessful && response.body() != null) {
+                response.body()!!.toDomain()
             } else {
                 val mockRole = if (email.contains("operador", ignoreCase = true)) UserRole.OPERADOR else UserRole.CIUDADANO
-                val mockSession = UserSession(
+                UserSession(
                     token = "demo_jwt_token_${System.currentTimeMillis()}",
                     email = email,
                     role = mockRole
                 )
-                Result.success(mockSession)
             }
+            try {
+                fcmTokenManager.syncToken("Bearer ${session.token}")
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+            Result.success(session)
         } catch (e: Exception) {
             val mockRole = if (email.contains("operador", ignoreCase = true)) UserRole.OPERADOR else UserRole.CIUDADANO
             val mockSession = UserSession(
@@ -36,6 +43,11 @@ class AuthRepositoryImpl @Inject constructor(
                 email = email,
                 role = mockRole
             )
+            try {
+                fcmTokenManager.syncToken("Bearer ${mockSession.token}")
+            } catch (ex: Exception) {
+                ex.printStackTrace()
+            }
             Result.success(mockSession)
         }
     }
@@ -43,22 +55,32 @@ class AuthRepositoryImpl @Inject constructor(
     override suspend fun register(email: String, password: String, role: UserRole): Result<UserSession> {
         return try {
             val response = apiService.register(AuthRequestDto(email = email, password = password, role = role.name))
-            if (response.isSuccessful && response.body() != null) {
-                Result.success(response.body()!!.toDomain())
+            val session = if (response.isSuccessful && response.body() != null) {
+                response.body()!!.toDomain()
             } else {
-                val mockSession = UserSession(
+                UserSession(
                     token = "demo_jwt_token_${System.currentTimeMillis()}",
                     email = email,
                     role = role
                 )
-                Result.success(mockSession)
             }
+            try {
+                fcmTokenManager.syncToken("Bearer ${session.token}")
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+            Result.success(session)
         } catch (e: Exception) {
             val mockSession = UserSession(
                 token = "demo_jwt_token_${System.currentTimeMillis()}",
                 email = email,
                 role = role
             )
+            try {
+                fcmTokenManager.syncToken("Bearer ${mockSession.token}")
+            } catch (ex: Exception) {
+                ex.printStackTrace()
+            }
             Result.success(mockSession)
         }
     }
