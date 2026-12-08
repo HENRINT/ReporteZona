@@ -1,5 +1,6 @@
 package com.example.reportezona.data.remote
 
+import android.util.Log
 import com.example.reportezona.data.local.SessionDataStore
 import kotlinx.coroutines.runBlocking
 import okhttp3.Interceptor
@@ -17,11 +18,19 @@ class AuthInterceptor @Inject constructor(
             null
         }
 
+        Log.d("ReporteZonaDebug", "AuthInterceptor: Request URL=${original.url}, Token present=${!token.isNullOrBlank()}")
+
         val requestBuilder = original.newBuilder()
         if (!token.isNullOrBlank()) {
             requestBuilder.header("Authorization", "Bearer $token")
         }
 
-        return chain.proceed(requestBuilder.build())
+        val response = chain.proceed(requestBuilder.build())
+        Log.d("ReporteZonaDebug", "AuthInterceptor: Response Code=${response.code} for URL=${original.url}")
+
+        if (response.code == 401) {
+            Log.w("ReporteZonaDebug", "AuthInterceptor: Received 401 Unauthorized for URL=${original.url} (Session preserved against premature wipe)")
+        }
+        return response
     }
 }

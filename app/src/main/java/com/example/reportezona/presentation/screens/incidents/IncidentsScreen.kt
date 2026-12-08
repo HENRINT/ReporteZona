@@ -2,6 +2,7 @@ package com.example.reportezona.presentation.screens.incidents
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -21,6 +22,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
@@ -30,6 +32,8 @@ import com.example.reportezona.domain.model.IncidentReport
 import com.example.reportezona.domain.model.IncidentStatus
 import com.example.reportezona.domain.model.UserRole
 import com.example.reportezona.util.LocationUtils
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -46,6 +50,21 @@ fun IncidentsScreen(
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val snackbarHostState = remember { SnackbarHostState() }
+
+    // Estados para diálogos de confirmación
+    var showLogoutDialog by remember { mutableStateOf(false) }
+    var incidentToDeleteId by remember { mutableStateOf<String?>(null) }
+
+    // Solicitar permiso de notificaciones en Android 13+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { }
+
+    LaunchedEffect(Unit) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     LaunchedEffect(uiState.errorMessage, uiState.successMessage) {
         uiState.errorMessage?.let {
@@ -77,7 +96,7 @@ fun IncidentsScreen(
                     IconButton(onClick = { viewModel.refreshFromServer() }) {
                         Icon(Icons.Default.Refresh, contentDescription = "Sincronizar")
                     }
-                    IconButton(onClick = { viewModel.logout(onNavigateToLogin) }) {
+                    IconButton(onClick = { showLogoutDialog = true }) {
                         Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = "Cerrar sesión")
                     }
                 },
@@ -99,14 +118,79 @@ fun IncidentsScreen(
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { innerPadding ->
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            if (uiState.incidents.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("No hay incidencias reportadas", style = MaterialTheme.typography.bodyLarge)
+            // Fila horizontal de chips de filtro por estado
+            ScrollableTabRow(
+                selectedTabIndex = when (uiState.selectedFilter) {
+                    null -> 0
+                    IncidentStatus.PENDIENTE -> 1
+                    IncidentStatus.EN_PROCESO -> 2
+                    IncidentStatus.RESUELTO -> 3
+                },
+                edgePadding = 16.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                FilterChip(
+                    selected = uiState.selectedFilter == null,
+                    onClick = { viewModel.setFilter(null) },
+                    label = { Text("Todos (${uiState.incidents.size})") }
+                )
+                FilterChip(
+                    selected = uiState.selectedFilter == IncidentStatus.PENDIENTE,
+                    onClick = { viewModel.setFilter(IncidentStatus.PENDIENTE) },
+                    label = { Text("Pendiente") }
+                )
+                FilterChip(
+                    selected = uiState.selectedFilter == IncidentStatus.EN_PROCESO,
+                    onClick = { viewModel.setFilter(IncidentStatus.EN_PROCESO) },
+                    label = { Text("En Proceso") }
+                )
+                FilterChip(
+                    selected = uiState.selectedFilter == IncidentStatus.RESUELTO,
+                    onClick = { viewModel.setFilter(IncidentStatus.RESUELTO) },
+                    label = { Text("Resuelto") }
+                )
+            }
+
+            val displayedIncidents = if (uiState.selectedFilter == null) {
+                uiState.incidents
+            } else {
+                uiState.incidents.filter { it.status == uiState.selectedFilter }
+            }
+
+            if (displayedIncidents.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(32.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = Icons.Default.Inbox,
+                            contentDescription = null,
+                            modifier = Modifier.size(64.dp),
+                            tint = MaterialTheme.colorScheme.outline
+                        )
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Text(
+                            text = "Sin reportes registrados",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "No hay incidencias en este filtro o la lista está vacía.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.outline,
+                            textAlign = TextAlign.Center
+                        )
+                    }
                 }
             } else {
                 LazyColumn(
@@ -114,30 +198,76 @@ fun IncidentsScreen(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    items(uiState.incidents, key = { it.id }) { incident ->
+                    items(displayedIncidents, key = { it.id }) { incident ->
                         IncidentCardItem(
                             incident = incident,
                             userRole = session?.role ?: UserRole.CIUDADANO,
                             onStatusChanged = { newStatus -> viewModel.updateStatus(incident.id, newStatus) },
-                            onDelete = { viewModel.deleteIncident(incident.id) }
+                            onDeleteRequest = { incidentToDeleteId = incident.id }
                         )
                     }
                 }
             }
+        }
 
-            if (formState.showDialog) {
-                CreateIncidentBottomSheet(
-                    formState = formState,
-                    sheetState = sheetState,
-                    onDismiss = { viewModel.dismissCreateDialog() },
-                    onCategorySelected = { viewModel.updateCategory(it) },
-                    onDescriptionChanged = { viewModel.updateDescription(it) },
-                    onRequestCameraUri = { ctx -> viewModel.prepareCameraUri(ctx) },
-                    onPhotoCaptured = { viewModel.onPhotoCaptured(context) },
-                    onFetchLocation = { viewModel.fetchLocation(context) },
-                    onSubmit = { viewModel.saveIncident() }
-                )
-            }
+        // Modal Bottom Sheet de Creación (Ciudadano)
+        if (formState.showDialog) {
+            CreateIncidentBottomSheet(
+                formState = formState,
+                sheetState = sheetState,
+                onDismiss = { viewModel.dismissCreateDialog() },
+                onCategorySelected = { viewModel.updateCategory(it) },
+                onDescriptionChanged = { viewModel.updateDescription(it) },
+                onRequestCameraUri = { ctx -> viewModel.prepareCameraUri(ctx) },
+                onPhotoCaptured = { viewModel.onPhotoCaptured(context) },
+                onFetchLocation = { viewModel.fetchLocation(context) },
+                onAcknowledgeDuplicate = { viewModel.acknowledgeDuplicate() },
+                onSubmit = { viewModel.saveIncident() }
+            )
+        }
+
+        // Diálogo de confirmación para Cerrar Sesión
+        if (showLogoutDialog) {
+            AlertDialog(
+                onDismissRequest = { showLogoutDialog = false },
+                title = { Text("Cerrar Sesión") },
+                text = { Text("¿Estás seguro de que deseas salir de ReporteZona?") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        showLogoutDialog = false
+                        viewModel.logout(onNavigateToLogin)
+                    }) {
+                        Text("Sí, Salir", color = MaterialTheme.colorScheme.error)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showLogoutDialog = false }) {
+                        Text("Cancelar")
+                    }
+                }
+            )
+        }
+
+        // Diálogo de confirmación para Eliminar Incidencia
+        if (incidentToDeleteId != null) {
+            AlertDialog(
+                onDismissRequest = { incidentToDeleteId = null },
+                title = { Text("Eliminar Incidencia") },
+                text = { Text("¿Estás seguro de eliminar este reporte permanentemente?") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        incidentToDeleteId?.let { viewModel.deleteIncident(it) }
+                        incidentToDeleteId = null
+                    }) {
+                        Text("Eliminar", color = MaterialTheme.colorScheme.error)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { incidentToDeleteId = null }) {
+                        Text("Cancelar")
+                    }
+                }
+            )
         }
     }
 }
@@ -147,14 +277,21 @@ fun IncidentCardItem(
     incident: IncidentReport,
     userRole: UserRole,
     onStatusChanged: (IncidentStatus) -> Unit,
-    onDelete: () -> Unit
+    onDeleteRequest: () -> Unit
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
     ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Nivel 1: Header (Categoría / StatusBadge + Acciones Operador)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -162,55 +299,117 @@ fun IncidentCardItem(
             ) {
                 StatusBadge(status = incident.status)
                 if (userRole == UserRole.OPERADOR) {
-                    IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
+                    IconButton(onClick = onDeleteRequest, modifier = Modifier.size(36.dp)) {
                         Icon(Icons.Default.Delete, contentDescription = "Eliminar", tint = MaterialTheme.colorScheme.error)
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            // Nivel 2: Contenido Principal (Categoría y Descripción)
+            Column {
+                Text(
+                    text = incident.category.displayName,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = incident.description,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
 
-            Text(
-                text = "${incident.category.displayName}: ${incident.description}",
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Bold
-            )
-
+            // Imagen adjunta opcional
             if (!incident.photoUri.isNullOrEmpty()) {
-                Spacer(modifier = Modifier.height(8.dp))
                 AsyncImage(
                     model = ImageRequest.Builder(LocalContext.current).data(incident.photoUri).crossfade(true).build(),
                     contentDescription = null,
-                    modifier = Modifier.fillMaxWidth().height(160.dp).clip(RoundedCornerShape(12.dp)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(180.dp)
+                        .clip(RoundedCornerShape(14.dp)),
                     contentScale = ContentScale.Crop
                 )
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Row(
+            // Nivel 3: Región Común / Metadatos (Gestalt - Separado visualmente con surfaceContainerLowest)
+            Surface(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLowest
             ) {
-                if (incident.latitude != null && incident.longitude != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val dateStr = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date(incident.timestamp))
                     Text(
-                        text = "GPS: %.4f, %.4f".format(Locale.US, incident.latitude, incident.longitude),
-                        style = MaterialTheme.typography.labelSmall
+                        text = dateStr,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.outline
                     )
-                } else {
-                    Text("Sin GPS", style = MaterialTheme.typography.labelSmall)
-                }
 
-                if (incident.isPendingSync) {
-                    Surface(color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(8.dp)) {
-                        Text("Pendiente sincronizar", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(4.dp))
+                    if (incident.isPendingSync) {
+                        Surface(color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(8.dp)) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(Icons.Default.CloudOff, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onErrorContainer)
+                                Text("Pendiente", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onErrorContainer, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    } else {
+                        Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(8.dp)) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(Icons.Default.CloudDone, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                                Text("Sincronizado", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold)
+                            }
+                        }
                     }
                 }
             }
 
+            // Acciones exclusivas del Modo Operador (Ley de Fitts: Botones táctiles cómodos >= 48dp)
             if (userRole == UserRole.OPERADOR) {
-                Spacer(modifier = Modifier.height(12.dp))
+                val lat = incident.latitude
+                val lng = incident.longitude
+                if (lat != null && lng != null) {
+                    val context = LocalContext.current
+                    OutlinedButton(
+                        onClick = {
+                            val label = Uri.encode("${incident.category.displayName}: ${incident.description}")
+                            val geoUri = Uri.parse("geo:$lat,$lng?q=$lat,$lng($label)")
+                            val mapIntent = Intent(Intent.ACTION_VIEW, geoUri)
+                            context.startActivity(mapIntent)
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Default.LocationOn, contentDescription = "Ver en mapa", modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Ver en Mapa (%.4f, %.4f)".format(Locale.US, lat, lng),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -230,18 +429,45 @@ fun IncidentCardItem(
 
 @Composable
 fun StatusBadge(status: IncidentStatus) {
-    val color = when (status) {
-        IncidentStatus.PENDIENTE -> MaterialTheme.colorScheme.tertiaryContainer
-        IncidentStatus.EN_PROCESO -> MaterialTheme.colorScheme.secondaryContainer
-        IncidentStatus.RESUELTO -> MaterialTheme.colorScheme.primaryContainer
-    }
-    Surface(color = color, shape = RoundedCornerShape(12.dp)) {
-        Text(
-            text = status.displayName,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+    val (containerColor, contentColor, icon) = when (status) {
+        IncidentStatus.PENDIENTE -> Triple(
+            MaterialTheme.colorScheme.tertiaryContainer,
+            MaterialTheme.colorScheme.onTertiaryContainer,
+            Icons.Default.Schedule
         )
+        IncidentStatus.EN_PROCESO -> Triple(
+            MaterialTheme.colorScheme.secondaryContainer,
+            MaterialTheme.colorScheme.onSecondaryContainer,
+            Icons.Default.Autorenew
+        )
+        IncidentStatus.RESUELTO -> Triple(
+            MaterialTheme.colorScheme.primaryContainer,
+            MaterialTheme.colorScheme.onPrimaryContainer,
+            Icons.Default.CheckCircle
+        )
+    }
+    Surface(
+        color = containerColor,
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(14.dp),
+                tint = contentColor
+            )
+            Text(
+                text = status.displayName,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = contentColor
+            )
+        }
     }
 }
 
@@ -256,6 +482,7 @@ fun CreateIncidentBottomSheet(
     onRequestCameraUri: (Context) -> Uri,
     onPhotoCaptured: () -> Unit,
     onFetchLocation: () -> Unit,
+    onAcknowledgeDuplicate: () -> Unit,
     onSubmit: () -> Unit
 ) {
     val context = LocalContext.current
@@ -281,101 +508,205 @@ fun CreateIncidentBottomSheet(
         }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        dragHandle = { BottomSheetDefaults.DragHandle() }
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(20.dp)
+                .padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Text("Registrar Incidencia Urbana", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Spacer(modifier = Modifier.height(16.dp))
+
+            // Tarjeta de aviso de duplicados amigable
+            if (formState.potentialDuplicates.isNotEmpty() && !formState.userAcknowledgedDuplicate) {
+                val match = formState.potentialDuplicates.first()
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Info, contentDescription = null, tint = MaterialTheme.colorScheme.onTertiaryContainer)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "¡Reporte similar encontrado a menos de 50m!",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Ya existe un reporte activo de ${match.category.displayName} cerca: \"${match.description}\"",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.End,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            TextButton(onClick = onAcknowledgeDuplicate) {
+                                Text("Es un problema distinto, continuar", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
 
             if (formState.impactWarning) {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("¡Movimiento brusco o impacto detectado!", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text("¡Movimiento brusco o impacto detectado!", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer, fontWeight = FontWeight.Bold)
                     }
                 }
-                Spacer(modifier = Modifier.height(12.dp))
             }
 
-            Text("Categoría:", style = MaterialTheme.typography.titleSmall)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                IncidentCategory.entries.forEach { cat ->
-                    FilterChip(
-                        selected = formState.category == cat,
-                        onClick = { onCategorySelected(cat) },
-                        label = { Text(cat.displayName) }
-                    )
+            Column {
+                Text("Categoría:", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Spacer(modifier = Modifier.height(8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    IncidentCategory.entries.forEach { cat ->
+                        FilterChip(
+                            selected = formState.category == cat,
+                            onClick = { onCategorySelected(cat) },
+                            label = { Text(cat.displayName) }
+                        )
+                    }
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
-
+            // Sección de Fotografía (Fitts: Altura mínima 48dp)
             val photo = formState.savedPhotoPath ?: formState.tempPhotoUri
             if (photo != null) {
-                AsyncImage(
-                    model = ImageRequest.Builder(context).data(photo).crossfade(true).build(),
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxWidth().height(140.dp).clip(RoundedCornerShape(8.dp)),
-                    contentScale = ContentScale.Crop
-                )
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    AsyncImage(
+                        model = ImageRequest.Builder(context).data(photo).crossfade(true).build(),
+                        contentDescription = null,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(160.dp)
+                            .clip(RoundedCornerShape(14.dp)),
+                        contentScale = ContentScale.Crop
+                    )
+                    OutlinedButton(
+                        onClick = { cameraPermissionLauncher.launch(Manifest.permission.CAMERA) },
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(8.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
+                    ) {
+                        Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Cambiar foto", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
             } else {
-                OutlinedButton(
+                FilledTonalButton(
                     onClick = { cameraPermissionLauncher.launch(Manifest.permission.CAMERA) },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+                    shape = RoundedCornerShape(12.dp)
                 ) {
                     Icon(Icons.Default.CameraAlt, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Tomar Fotografía")
+                    Text("Tomar Fotografía (Obligatorio)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
-
-            OutlinedButton(
-                onClick = {
-                    if (LocationUtils.hasLocationPermission(context)) onFetchLocation()
-                    else locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(Icons.Default.MyLocation, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                val gpsText = if (formState.latitude != null) "GPS Obtenido (%.4f, %.4f)".format(Locale.US, formState.latitude, formState.longitude) else "Obtener Ubicación GPS"
-                Text(gpsText)
+            // Sección de Ubicación GPS (Nielsen: Visibilidad del estado del sistema con éxito verde)
+            if (formState.latitude != null && formState.longitude != null) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Column {
+                                Text("GPS Capturado con éxito", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                Text("%.4f, %.4f".format(Locale.US, formState.latitude, formState.longitude), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            }
+                        }
+                        TextButton(onClick = {
+                            if (LocationUtils.hasLocationPermission(context)) onFetchLocation()
+                            else locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                        }) {
+                            Text("Actualizar", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            } else {
+                FilledTonalButton(
+                    onClick = {
+                        if (LocationUtils.hasLocationPermission(context)) onFetchLocation()
+                        else locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    enabled = !formState.isFetchingLocation
+                ) {
+                    if (formState.isFetchingLocation) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.onSecondaryContainer)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Obteniendo GPS...", fontWeight = FontWeight.Bold)
+                    } else {
+                        Icon(Icons.Default.MyLocation, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Obtener Ubicación GPS (Obligatorio)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    }
+                }
             }
-
-            Spacer(modifier = Modifier.height(12.dp))
 
             OutlinedTextField(
                 value = formState.description,
                 onValueChange = onDescriptionChanged,
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("Descripción del incidente") },
-                minLines = 2,
+                label = { Text("Descripción del incidente (Obligatorio)") },
+                minLines = 3,
                 shape = RoundedCornerShape(12.dp)
             )
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
+            // Botón Principal de Envío (Fitts: Altura de 52dp, fácil alcance con el pulgar)
             Button(
                 onClick = onSubmit,
-                modifier = Modifier.fillMaxWidth().height(50.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp),
                 enabled = formState.isValid && !formState.isSaving,
-                shape = RoundedCornerShape(12.dp)
+                shape = RoundedCornerShape(14.dp)
             ) {
                 if (formState.isSaving) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary)
+                    CircularProgressIndicator(modifier = Modifier.size(22.dp), color = MaterialTheme.colorScheme.onPrimary)
                 } else {
-                    Text("Guardar y Enviar", fontWeight = FontWeight.Bold)
+                    Text("Guardar y Enviar", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 }
             }
+
+            Spacer(modifier = Modifier.height(24.dp))
         }
     }
 }

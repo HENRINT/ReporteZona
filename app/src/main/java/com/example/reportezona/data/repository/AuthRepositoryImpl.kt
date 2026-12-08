@@ -20,68 +20,40 @@ class AuthRepositoryImpl @Inject constructor(
     override suspend fun login(email: String, password: String): Result<UserSession> {
         return try {
             val response = apiService.login(AuthRequestDto(email = email, password = password))
-            val session = if (response.isSuccessful && response.body() != null) {
-                response.body()!!.toDomain()
+            if (response.isSuccessful && response.body() != null) {
+                val session = response.body()!!.toDomain()
+                try {
+                    fcmTokenManager.syncToken("Bearer ${session.token}")
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+                Result.success(session)
             } else {
-                val mockRole = if (email.contains("operador", ignoreCase = true)) UserRole.OPERADOR else UserRole.CIUDADANO
-                UserSession(
-                    token = "demo_jwt_token_${System.currentTimeMillis()}",
-                    email = email,
-                    role = mockRole
-                )
+                val errorMsg = if (response.code() == 401) "Credenciales incorrectas" else "Error de inicio de sesión (${response.code()})"
+                Result.failure(Exception(errorMsg))
             }
-            try {
-                fcmTokenManager.syncToken("Bearer ${session.token}")
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-            Result.success(session)
         } catch (e: Exception) {
-            val mockRole = if (email.contains("operador", ignoreCase = true)) UserRole.OPERADOR else UserRole.CIUDADANO
-            val mockSession = UserSession(
-                token = "demo_jwt_token_${System.currentTimeMillis()}",
-                email = email,
-                role = mockRole
-            )
-            try {
-                fcmTokenManager.syncToken("Bearer ${mockSession.token}")
-            } catch (ex: Exception) {
-                ex.printStackTrace()
-            }
-            Result.success(mockSession)
+            Result.failure(Exception("Error de conexión al servidor: ${e.localizedMessage}"))
         }
     }
 
     override suspend fun register(email: String, password: String, role: UserRole): Result<UserSession> {
         return try {
             val response = apiService.register(AuthRequestDto(email = email, password = password, role = role.name))
-            val session = if (response.isSuccessful && response.body() != null) {
-                response.body()!!.toDomain()
+            if (response.isSuccessful && response.body() != null) {
+                val session = response.body()!!.toDomain()
+                try {
+                    fcmTokenManager.syncToken("Bearer ${session.token}")
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+                Result.success(session)
             } else {
-                UserSession(
-                    token = "demo_jwt_token_${System.currentTimeMillis()}",
-                    email = email,
-                    role = role
-                )
+                val errorMsg = if (response.code() == 400) "El usuario ya existe o datos inválidos" else "Error al registrarse (${response.code()})"
+                Result.failure(Exception(errorMsg))
             }
-            try {
-                fcmTokenManager.syncToken("Bearer ${session.token}")
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-            Result.success(session)
         } catch (e: Exception) {
-            val mockSession = UserSession(
-                token = "demo_jwt_token_${System.currentTimeMillis()}",
-                email = email,
-                role = role
-            )
-            try {
-                fcmTokenManager.syncToken("Bearer ${mockSession.token}")
-            } catch (ex: Exception) {
-                ex.printStackTrace()
-            }
-            Result.success(mockSession)
+            Result.failure(Exception("Error de conexión al servidor: ${e.localizedMessage}"))
         }
     }
 
@@ -91,10 +63,10 @@ class AuthRepositoryImpl @Inject constructor(
             if (response.isSuccessful) {
                 Result.success(Unit)
             } else {
-                Result.success(Unit)
+                Result.failure(Exception("Error al enviar mensaje (${response.code()})"))
             }
         } catch (e: Exception) {
-            Result.success(Unit)
+            Result.failure(e)
         }
     }
 }

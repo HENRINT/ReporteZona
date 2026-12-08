@@ -45,3 +45,10 @@ data class DeviceRegisterDto(
     val fcmToken: String,
     val platform: String = "ANDROID"
 )
+
+@Serializable
+data class UploadResponseDto(
+    val url: String? = null,
+    val photoUrl: String? = null,
+    val imageUrl: String? = null
+)

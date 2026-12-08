@@ -1,5 +1,7 @@
 package com.example.reportezona.presentation.screens.auth
 
+import android.util.Log
+import android.util.Patterns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.reportezona.domain.model.UserRole
@@ -58,41 +60,62 @@ class AuthViewModel @Inject constructor(
     }
 
     fun login(onSuccess: () -> Unit) {
-        val email = _uiState.value.emailInput
+        val email = _uiState.value.emailInput.trim()
         val pass = _uiState.value.passwordInput
+
+        if (email.isBlank() || pass.isBlank()) {
+            _uiState.update { it.copy(errorMessage = "Por favor completa correo y contraseña") }
+            return
+        }
 
         _uiState.update { it.copy(isLoading = true, errorMessage = null) }
 
         viewModelScope.launch {
+            Log.d("ReporteZonaDebug", "AuthViewModel: Attempting login for $email")
             val result = loginUseCase(email, pass)
-            result.onSuccess {
+            result.onSuccess { session ->
+                Log.d("ReporteZonaDebug", "AuthViewModel: Login success. Session saved for ${session.email}, role=${session.role}")
                 _uiState.update { state -> state.copy(isLoading = false, successMessage = "¡Bienvenido $email!") }
                 onSuccess()
             }.onFailure { err ->
+                Log.e("ReporteZonaDebug", "AuthViewModel: Login failed", err)
                 _uiState.update { state -> state.copy(isLoading = false, errorMessage = err.message ?: "Error al iniciar sesión") }
             }
         }
     }
 
     fun register(onSuccess: () -> Unit) {
-        val email = _uiState.value.emailInput
+        val email = _uiState.value.emailInput.trim()
         val pass = _uiState.value.passwordInput
         val role = _uiState.value.selectedRole
+
+        if (!Patterns.EMAIL_ADDRESS.matcher(email).matches()) {
+            _uiState.update { it.copy(errorMessage = "Correo electrónico inválido") }
+            return
+        }
+        if (pass.length < 6) {
+            _uiState.update { it.copy(errorMessage = "La contraseña debe tener al menos 6 caracteres") }
+            return
+        }
 
         _uiState.update { it.copy(isLoading = true, errorMessage = null) }
 
         viewModelScope.launch {
+            Log.d("ReporteZonaDebug", "AuthViewModel: Attempting register for $email with role $role")
             val result = registerUseCase(email, pass, role)
-            result.onSuccess {
+            result.onSuccess { session ->
+                Log.d("ReporteZonaDebug", "AuthViewModel: Register success. Session saved for ${session.email}")
                 _uiState.update { state -> state.copy(isLoading = false, successMessage = "¡Registro exitoso!") }
                 onSuccess()
             }.onFailure { err ->
+                Log.e("ReporteZonaDebug", "AuthViewModel: Register failed", err)
                 _uiState.update { state -> state.copy(isLoading = false, errorMessage = err.message ?: "Error al registrarse") }
             }
         }
     }
 
     fun logout() {
+        Log.d("ReporteZonaDebug", "AuthViewModel: Logout requested")
         viewModelScope.launch {
             logoutUseCase()
             _uiState.update { AuthUiState() }

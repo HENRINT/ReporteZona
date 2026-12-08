@@ -11,4 +11,5 @@ interface IncidentRepository {
     suspend fun updateIncidentStatus(id: String, status: IncidentStatus): Result<Unit>
     suspend fun deleteIncident(id: String): Result<Unit>
     suspend fun syncPendingIncidents(): Result<Unit>
+    suspend fun findNearbyDuplicates(lat: Double, lng: Double, category: String): List<IncidentReport>
 }

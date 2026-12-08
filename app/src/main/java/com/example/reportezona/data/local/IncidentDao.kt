@@ -26,6 +26,12 @@ interface IncidentDao {
     @Query("SELECT * FROM incidents WHERE isPendingSync = 1")
     suspend fun getPendingIncidents(): List<IncidentEntity>
 
+    @Query("DELETE FROM incidents WHERE isPendingSync = 0")
+    suspend fun clearSyncedIncidents()
+
+    @Query("DELETE FROM incidents WHERE isPendingSync = 0 AND id NOT IN (:serverIds)")
+    suspend fun deleteSyncedNotIn(serverIds: List<String>)
+
     @Query("DELETE FROM incidents")
     suspend fun clearAll()
 }

@@ -11,23 +11,32 @@ import com.example.reportezona.MainActivity
 import com.example.reportezona.data.manager.FcmTokenManager
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
-import dagger.hilt.android.AndroidEntryPoint
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
-@AndroidEntryPoint
 class ReporteZonaFirebaseMessagingService : FirebaseMessagingService() {
 
-    @Inject
-    lateinit var fcmTokenManager: FcmTokenManager
+    @EntryPoint
+    @InstallIn(SingletonComponent::class)
+    interface FcmTokenManagerEntryPoint {
+        val fcmTokenManager: FcmTokenManager
+    }
 
     override fun onNewToken(token: String) {
         super.onNewToken(token)
+        val ctx = this
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                fcmTokenManager.syncToken(null)
+                val entryPoint = EntryPointAccessors.fromApplication(
+                    ctx,
+                    FcmTokenManagerEntryPoint::class.java
+                )
+                entryPoint.fcmTokenManager.syncToken(null)
             } catch (e: Exception) {
                 e.printStackTrace()
             }
