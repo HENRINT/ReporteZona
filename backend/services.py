@@ -74,7 +74,7 @@ def send_push_to_tokens(tokens: List[str], title: str, body: str, incident_id: s
                             channel_id="reportezona_updates",
                             priority="high",
                             default_sound=True,
-                            default_vibrate_bool=True,
+                            default_vibrate_timings=True,
                         ),
                     ),
                     token=token,
