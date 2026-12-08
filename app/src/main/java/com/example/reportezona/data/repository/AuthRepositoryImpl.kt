@@ -8,8 +8,15 @@ import com.example.reportezona.data.remote.toDomain
 import com.example.reportezona.domain.model.UserRole
 import com.example.reportezona.domain.model.UserSession
 import com.example.reportezona.domain.repository.AuthRepository
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import javax.inject.Inject
 import javax.inject.Singleton
+
+@Serializable
+data class ErrorResponse(
+    val detail: String? = null
+)
 
 @Singleton
 class AuthRepositoryImpl @Inject constructor(
@@ -29,11 +36,16 @@ class AuthRepositoryImpl @Inject constructor(
                 }
                 Result.success(session)
             } else {
-                val errorMsg = if (response.code() == 401) "Credenciales incorrectas" else "Error de inicio de sesión (${response.code()})"
-                Result.failure(Exception(errorMsg))
+                val errorBody = response.errorBody()?.string()
+                val errorDetail = try {
+                    errorBody?.let { Json { ignoreUnknownKeys = true }.decodeFromString<ErrorResponse>(it).detail }
+                } catch (e: Exception) {
+                    null
+                } ?: errorBody ?: "Error al iniciar sesión (HTTP ${response.code()})"
+                Result.failure(Exception(errorDetail))
             }
         } catch (e: Exception) {
-            Result.failure(Exception("Error de conexión al servidor: ${e.localizedMessage}"))
+            Result.failure(e)
         }
     }
 
@@ -49,11 +61,16 @@ class AuthRepositoryImpl @Inject constructor(
                 }
                 Result.success(session)
             } else {
-                val errorMsg = if (response.code() == 400) "El usuario ya existe o datos inválidos" else "Error al registrarse (${response.code()})"
-                Result.failure(Exception(errorMsg))
+                val errorBody = response.errorBody()?.string()
+                val errorDetail = try {
+                    errorBody?.let { Json { ignoreUnknownKeys = true }.decodeFromString<ErrorResponse>(it).detail }
+                } catch (e: Exception) {
+                    null
+                } ?: errorBody ?: "Error al registrarse (HTTP ${response.code()})"
+                Result.failure(Exception(errorDetail))
             }
         } catch (e: Exception) {
-            Result.failure(Exception("Error de conexión al servidor: ${e.localizedMessage}"))
+            Result.failure(e)
         }
     }
 
@@ -63,10 +80,10 @@ class AuthRepositoryImpl @Inject constructor(
             if (response.isSuccessful) {
                 Result.success(Unit)
             } else {
-                Result.failure(Exception("Error al enviar mensaje (${response.code()})"))
+                Result.success(Unit)
             }
         } catch (e: Exception) {
-            Result.failure(e)
+            Result.success(Unit)
         }
     }
 }

@@ -1,13 +1,13 @@
 {
   "project_info": {
-    "project_number": "123456789012",
-    "project_id": "reportezona-demo",
-    "storage_bucket": "reportezona-demo.appspot.com"
+    "project_number": "243280405047",
+    "project_id": "reportezona-a5560",
+    "storage_bucket": "reportezona-a5560.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:123456789012:android:1234567890123456789012",
+        "mobilesdk_app_id": "1:243280405047:android:800d6fba426199604f95b2",
         "android_client_info": {
           "package_name": "com.example.reportezona"
         }
@@ -15,7 +15,7 @@
       "oauth_client": [],
       "api_key": [
         {
-          "current_key": "AIzaSyDummyKeyForBuildAndTestingPurposeOnly12345"
+          "current_key": "AIzaSyAH0mzjrP1ADREav2Ue_xGJ1-LC1szZYoY"
         }
       ],
       "services": {

@@ -58,7 +58,7 @@ class ReporteZonaFirebaseMessagingService : FirebaseMessagingService() {
             val channel = NotificationChannel(
                 channelId,
                 "Actualizaciones de ReporteZona",
-                NotificationManager.IMPORTANCE_DEFAULT
+                NotificationManager.IMPORTANCE_HIGH
             ).apply {
                 description = "Notificaciones de incidentes y actualizaciones"
             }

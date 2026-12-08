@@ -8,6 +8,8 @@ import firebase_admin
 from dotenv import load_dotenv
 from fastapi import UploadFile
 from firebase_admin import credentials, messaging
+from database import SessionLocal
+from models import Device
 
 load_dotenv()
 
@@ -59,13 +61,34 @@ def send_push_to_tokens(tokens: List[str], title: str, body: str, incident_id: s
     if not firebase_ready or not tokens:
         return
 
-    for token in tokens:
-        try:
-            msg = messaging.Message(
-                notification=messaging.Notification(title=title, body=body),
-                data={"incidentId": incident_id},
-                token=token,
-            )
-            messaging.send(msg)
-        except Exception as e:
-            print(f"[WARN] Error enviando notificación FCM a {token[:12]}...: {e}")
+    db = SessionLocal()
+    try:
+        for token in tokens:
+            try:
+                msg = messaging.Message(
+                    notification=messaging.Notification(title=title, body=body),
+                    data={"incidentId": incident_id},
+                    android=messaging.AndroidConfig(
+                        priority="high",
+                        notification=messaging.AndroidNotification(
+                            channel_id="reportezona_updates",
+                            priority="high",
+                            default_sound=True,
+                            default_vibrate_bool=True,
+                        ),
+                    ),
+                    token=token,
+                )
+                messaging.send(msg)
+                print(f"[FCM] Enviado OK a {token[:12]}...")
+            except Exception as e:
+                err_str = str(e)
+                print(f"[WARN] Error enviando notificación FCM a {token[:12]}...: {err_str}")
+                if "NotRegistered" in err_str or "Unregistered" in err_str or "InvalidArgument" in err_str or "entity was not found" in err_str:
+                    device = db.query(Device).filter(Device.fcm_token == token).first()
+                    if device:
+                        device.is_active = False
+                        db.commit()
+                        print(f"[INFO] Token FCM desactivado por inactividad/muerte: {token[:12]}...")
+    finally:
+        db.close()
